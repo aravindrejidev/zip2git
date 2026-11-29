@@ -61,10 +61,11 @@ export function planZip(zip: JSZip, { stripRoot }: { stripRoot: boolean }): ZipP
 }
 
 /** Executable bits and symlinks survive the trip (same behaviour as the original Zip2Git). */
-function modeOf(perm: number | null | undefined): FileMode {
-  if (typeof perm !== "number") return "100644";
-  if ((perm & 0o170000) === 0o120000) return "120000";
-  return perm & 0o111 ? "100755" : "100644";
+function modeOf(perm: number | string | null | undefined): FileMode {
+  const n = typeof perm === "string" ? parseInt(perm, 8) : perm;
+  if (typeof n !== "number" || Number.isNaN(n)) return "100644";
+  if ((n & 0o170000) === 0o120000) return "120000";
+  return n & 0o111 ? "100755" : "100644";
 }
 
 /**
