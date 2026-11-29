@@ -24,6 +24,9 @@ Without them the app runs in token-only mode and the OAuth button is disabled.
 
 - **"Server setup incomplete" banner / sign-in fails:** `SESSION_SECRET` is missing or shorter than 32 characters (`APP_URL` is also needed for GitHub login). Environment variables only apply to **new** deployments, so redeploy after adding them.
 
+- **Push stops with “Not Found” at "Build tree":** the message now names the GitHub call that failed. The most common cause is a ZIP that contains `.github/workflows/*` files while the token lacks the **workflow** scope (classic token) or **Workflows: write** permission (fine-grained). Either add that permission, or use the *Unselect workflow files* button in the file list.
+- **“The branch changed on GitHub while you were uploading”:** someone (or another push) updated the branch mid-upload. Nothing was overwritten; run the push again.
+
 ### Deploy (Vercel)
 
 Set `APP_URL` (your production URL), `SESSION_SECRET`, and the optional OAuth variables. Update the OAuth App's callback URL to match.
@@ -40,6 +43,10 @@ Set `APP_URL` (your production URL), `SESSION_SECRET`, and the optional OAuth va
 | OAuth | `state` + PKCE (S256), single-use sealed cookie, redirect URI built from `APP_URL`, fixed error codes only. |
 | Logout | Clears the cookie and revokes the OAuth token at GitHub. |
 | Session lifetime | 12 h by default (`SESSION_TTL_HOURS`). |
+
+## File selection
+
+After a ZIP is read you get a folder tree with checkboxes (tri-state folders, search, All / None). Unselected files are never read or uploaded. Folders start collapsed for big archives, and long lists render 300 rows at a time, so 10,000-file archives stay light on a phone.
 
 ## Push engine
 

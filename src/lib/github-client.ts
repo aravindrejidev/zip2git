@@ -6,7 +6,7 @@
  *    payloads never touch a serverless function (no 4.5 MB cap).
  */
 export class GhError extends Error {
-  constructor(message: string, public status: number, public code?: string) {
+  constructor(message: string, public status: number, public code?: string, public endpoint?: string) {
     super(message);
     this.name = "GhError";
   }
@@ -16,7 +16,7 @@ export const UNAUTHORIZED_EVENT = "z2g:unauthorized";
 
 export const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
     const t = setTimeout(resolve, ms);
@@ -40,6 +40,8 @@ export async function gh<T = unknown>(path: string, opts: Opts = {}): Promise<T>
   const { method = "GET", body, rawBody, token, retries = 0, signal, onRetry } = opts;
   const hasBody = rawBody !== undefined || body !== undefined;
   const [pathname, query] = path.split("?");
+  // "POST /git/trees": which GitHub call failed, without the owner/repo noise
+  const endpoint = `${method} /${pathname.replace(/^repos\/[^/]+\/[^/]+\/?/, "")}`;
   const encoded = pathname.split("/").map(encodeURIComponent).join("/") + (query ? `?${query}` : "");
   const url = token ? `https://api.github.com/${encoded}` : `/api/github/${encoded}`;
 
@@ -61,7 +63,7 @@ export async function gh<T = unknown>(path: string, opts: Opts = {}): Promise<T>
     } catch (e) {
       if (isAbort(e)) throw e;
       if (attempt < retries) { await sleep(800 * 2 ** attempt, signal); continue; }
-      throw new GhError("Network error. Check your connection and try again.", 0, "network");
+      throw new GhError("Network error. Check your connection and try again.", 0, "network", endpoint);
     }
 
     const text = await res.text();
@@ -72,7 +74,7 @@ export async function gh<T = unknown>(path: string, opts: Opts = {}): Promise<T>
 
     if (res.status === 401) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-      throw new GhError(json?.message ?? "Session expired. Sign in again.", 401, "unauthenticated");
+      throw new GhError(json?.message ?? "Session expired. Sign in again.", 401, "unauthenticated", endpoint);
     }
 
     const msg = json?.message ?? `GitHub returned ${res.status}`;
@@ -89,7 +91,7 @@ export async function gh<T = unknown>(path: string, opts: Opts = {}): Promise<T>
       .map((d) => (typeof d === "string" ? d : (d as { message?: string })?.message ?? ""))
       .filter(Boolean)
       .join("; ");
-    throw new GhError(detail ? `${msg} (${detail})` : msg, res.status, json?.error);
+    throw new GhError(detail ? `${msg} (${detail})` : msg, res.status, json?.error, endpoint);
   }
 }
 
@@ -110,11 +112,19 @@ export async function ghPaged<T>(
 
 export function friendlyError(e: unknown): string {
   if (e instanceof GhError) {
-    if (e.status === 403) return `${e.message} (check token permissions or rate limits)`;
-    if (e.status === 404) return "Not found. The repo or branch may not exist, or the token cannot see it.";
-    if (e.status === 413) return "GitHub rejected a file because it is too large (the limit is 100 MB per file).";
-    if (e.status === 422) return `GitHub could not process this change: ${e.message}`;
-    return e.message;
+    if (e.code === "workflow_scope") return e.message; // already fully explained
+    const where = e.endpoint ? ` [${e.endpoint}]` : "";
+    switch (e.status) {
+      case 0: return e.message;
+      case 401: return e.message;
+      case 403: return `${e.message}${where}. Check the token's permissions, or wait a minute if GitHub is rate-limiting you.`;
+      case 404: return `GitHub answered “${e.message}”${where}. The token may lack permission for this change, or the repository or branch is gone.`;
+      case 413: return "GitHub rejected a file because it is too large (the limit is 100 MB per file).";
+      case 422:
+        if (/fast.?forward/i.test(e.message)) return "The branch changed on GitHub while you were uploading. Nothing was overwritten. Run the push again.";
+        return `GitHub could not process this change: ${e.message}${where}`;
+      default: return `${e.message}${where}`;
+    }
   }
   return e instanceof Error ? e.message : "Something went wrong.";
 }

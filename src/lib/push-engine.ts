@@ -1,6 +1,7 @@
 import type JSZip from "jszip";
-import { GhError, gh, type Opts } from "./github-client";
+import { GhError, gh, sleep, type Opts } from "./github-client";
 import { BLOB_CONCURRENCY, DEFAULT_FILE_WEIGHT, INFLIGHT_BYTES_BUDGET, MAX_BLOB_BYTES, SEED_PATH, TREE_CHUNK } from "./limits";
+import { workflowFiles } from "./file-tree";
 import { joinPath } from "./paths";
 import type { FileMode, PlannedFile, PushProgress, PushResult } from "./types";
 import { blobRequestBody, readEntryBase64 } from "./zip-engine";
@@ -53,6 +54,25 @@ async function seedEmptyRepo(call: Call, base: string, branch: string) {
 }
 
 /**
+ * GitHub's Git database is replicated: a blob or tree created a moment ago can briefly answer
+ * 404/422 on the next call. Retry those a couple of times before treating them as real errors.
+ */
+async function withReplicaRetry<T>(fn: () => Promise<T>, signal: AbortSignal, onLog?: PushParams["onLog"]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof GhError && (e.status === 404 || e.status === 422) && attempt < 2) {
+        onLog?.("GitHub is still indexing the uploaded files. Retrying…", "warn");
+        await sleep(1500 * (attempt + 1), signal);
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+/**
  * Limits how many bytes are being decompressed/uploaded at the same time.
  * Small files run in parallel; a file larger than the budget runs alone.
  */
@@ -90,6 +110,10 @@ export async function pushZip(p: PushParams): Promise<PushResult> {
   const base = `repos/${owner}/${repo}`;
   const total = p.files.length;
   const call: Call = (path, o) => gh(path, { ...o, token: p.token, signal });
+
+  // Workflow files need the "workflow" token scope; GitHub tends to answer with a confusing 404.
+  const workflows = workflowFiles(p.files, p.subfolder).map((f) => joinPath(p.subfolder, f.path));
+  if (workflows.length) onLog?.(`Includes ${workflows.length} workflow file(s). GitHub needs the “workflow” token scope for these.`, "warn");
 
   // 1 - where are we building from?
   onProgress({ phase: "prepare", done: 0, total: 1, message: "Reading branch…" });
@@ -172,12 +196,28 @@ export async function pushZip(p: PushParams): Promise<PushResult> {
   for (let c = 0; c < chunks; c++) {
     signal.throwIfAborted();
     onProgress({ phase: "tree", done: c, total: chunks, message: `Building tree ${c + 1} of ${chunks}` });
-    const res = await call<{ sha: string }>(`${base}/git/trees`, {
-      method: "POST",
-      body: { base_tree: treeSha, tree: tree.slice(c * TREE_CHUNK, (c + 1) * TREE_CHUNK) },
-      retries: 3,
-    });
-    treeSha = res.sha;
+    try {
+      const res = await withReplicaRetry(
+        () => call<{ sha: string }>(`${base}/git/trees`, {
+          method: "POST",
+          body: { base_tree: treeSha, tree: tree.slice(c * TREE_CHUNK, (c + 1) * TREE_CHUNK) },
+          retries: 3,
+        }),
+        signal,
+        onLog,
+      );
+      treeSha = res.sha;
+    } catch (e) {
+      if (e instanceof GhError && (e.status === 404 || e.status === 422) && workflows.length) {
+        throw new GhError(
+          `GitHub refused the tree (${e.message}). This push includes workflow files (${workflows.slice(0, 2).join(", ")}${workflows.length > 2 ? ", …" : ""}), which GitHub only accepts when the token has the “workflow” scope. Add that scope to your token, or unselect the .github/workflows files. Nothing was changed on GitHub.`,
+          e.status,
+          "workflow_scope",
+          e.endpoint,
+        );
+      }
+      throw e;
+    }
   }
   onProgress({ phase: "tree", done: chunks, total: chunks, message: "Tree built" });
 
@@ -189,11 +229,15 @@ export async function pushZip(p: PushParams): Promise<PushResult> {
   // 4 - one commit
   signal.throwIfAborted();
   onProgress({ phase: "commit", done: 0, total: 1, message: "Creating commit…" });
-  const commit = await call<{ sha: string }>(`${base}/git/commits`, {
-    method: "POST",
-    body: { message: p.message, tree: treeSha, parents: [parent.commitSha] },
-    retries: 3,
-  });
+  const commit = await withReplicaRetry(
+    () => call<{ sha: string }>(`${base}/git/commits`, {
+      method: "POST",
+      body: { message: p.message, tree: treeSha, parents: [parent.commitSha] },
+      retries: 3,
+    }),
+    signal,
+    onLog,
+  );
 
   // 5 - the only step that changes the branch
   signal.throwIfAborted();

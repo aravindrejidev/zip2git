@@ -75,14 +75,15 @@ export function ProgressHud({ state, progress, log, result, errorMessage, target
 
         <ol className="glass space-y-2.5 rounded-2xl p-4">
           {STEPS.map((s, i) => {
-            const complete = state === "done" || (currentIdx > i && state !== "error");
+            const complete = state === "done" || (currentIdx > i && currentIdx !== -1);
             const active = state === "running" && currentIdx === i;
+            const failed = state === "error" && currentIdx === i;
             return (
               <li key={s.phase} className="flex items-center gap-3 text-sm">
-                <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] ${complete ? "border-crimson bg-crimson text-white" : active ? "border-crimson text-crimson" : "border-white/15 text-stone-600"}`}>
-                  {complete ? <CheckIcon className="h-3 w-3" /> : active ? <span className="h-1.5 w-1.5 animate-tick rounded-full bg-crimson" /> : null}
+                <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold ${complete ? "border-crimson bg-crimson text-white" : failed ? "border-crimson bg-crimson/20 text-red-300" : active ? "border-crimson text-crimson" : "border-white/15 text-stone-600"}`}>
+                  {complete ? <CheckIcon className="h-3 w-3" /> : failed ? "!" : active ? <span className="h-1.5 w-1.5 animate-tick rounded-full bg-crimson" /> : null}
                 </span>
-                <span className={complete || active ? "text-stone-100" : "text-stone-600"}>{s.label}</span>
+                <span className={complete || active ? "text-stone-100" : failed ? "text-red-300" : "text-stone-600"}>{s.label}{failed ? " (failed here)" : ""}</span>
               </li>
             );
           })}

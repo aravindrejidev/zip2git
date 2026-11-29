@@ -28,9 +28,9 @@ export function Dropzone({ file, busy, disabled, onFile, onReject }: Props) {
       onDragOver={(e) => { e.preventDefault(); if (!disabled) setOver(true); }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) take(e.dataTransfer.files?.[0]); }}
-      className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-4 py-6 text-center transition active:scale-[.99] ${
-        over ? "border-crimson bg-crimson/10" : file ? "border-white/20 bg-white/[.03]" : "border-white/20 bg-black/30"
-      } ${disabled ? "pointer-events-none opacity-50" : ""}`}
+      className={`flex cursor-pointer items-center justify-center rounded-2xl border transition active:scale-[.99] ${
+        file && !busy ? "min-h-16 justify-between gap-3 border-white/15 bg-white/[.03] px-4 py-3 text-left" : "min-h-40 flex-col gap-3 border-dashed px-4 py-6 text-center"
+      } ${over ? "border-crimson bg-crimson/10" : file && !busy ? "" : "border-white/20 bg-black/30"} ${disabled ? "pointer-events-none opacity-50" : ""}`}
     >
       <input
         type="file"
@@ -46,8 +46,11 @@ export function Dropzone({ file, busy, disabled, onFile, onReject }: Props) {
         </>
       ) : file ? (
         <>
-          <span className="max-w-full truncate text-sm font-semibold text-stone-100">{file.name}</span>
-          <span className="text-xs text-stone-500">{formatBytes(file.size)} · tap to choose another</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-stone-100">{file.name}</span>
+            <span className="block text-xs text-stone-500">{formatBytes(file.size)}</span>
+          </span>
+          <span className="shrink-0 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-stone-200">Change</span>
         </>
       ) : (
         <>

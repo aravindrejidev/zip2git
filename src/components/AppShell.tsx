@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AuthGate } from "./AuthGate";
 import { BranchPicker } from "./BranchPicker";
 import { Dropzone } from "./Dropzone";
+import { FileSelector } from "./FileSelector";
 import { Header } from "./Header";
 import { ProgressHud } from "./ProgressHud";
 import { RepoPicker } from "./RepoPicker";
@@ -53,6 +54,8 @@ export function AppShell() {
   const [zip, setZip] = useState<JSZip | null>(null);
   const [plan, setPlan] = useState<ZipPlan | null>(null);
   const [stripRoot, setStripRoot] = useState(true);
+  /** zip names the user has unselected; everything else is uploaded */
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const [scanning, setScanning] = useState(false);
 
   const [hud, setHud] = useState<Hud>("idle");
@@ -91,7 +94,7 @@ export function AppShell() {
     if (!authed) { abortRef.current?.abort(); tokenRef.current = null; setRepo(null); setBranch(""); }
   }, [authed]);
 
-  const clearArchive = useCallback(() => { setFile(null); setZip(null); setPlan(null); }, []);
+  const clearArchive = useCallback(() => { setFile(null); setZip(null); setPlan(null); setExcluded(new Set()); }, []);
 
   // ── ZIP selection ───────────────────────────────────────────────────────────
   async function handleFile(f: File) {
@@ -99,6 +102,7 @@ export function AppShell() {
     setFile(f);
     setZip(null);
     setPlan(null);
+    setExcluded(new Set());
     try {
       const z = await loadZip(f);
       const p = planZip(z, { stripRoot });
@@ -128,12 +132,15 @@ export function AppShell() {
     return Object.entries(c) as [SkipReason, number][];
   }, [plan]);
 
+  const selectedFiles = useMemo(() => (plan ? plan.files.filter((f) => !excluded.has(f.zipName)) : []), [plan, excluded]);
+
   const blocker =
     !repo ? "Choose a repository" :
     !branchOk ? "Choose a valid branch" :
     !folderCheck.ok ? "Fix the folder path" :
     !plan ? "Choose a ZIP file" :
-    !plan.files.length ? "This ZIP has nothing to push" : null;
+    !plan.files.length ? "This ZIP has nothing to push" :
+    !selectedFiles.length ? "Select at least one file" : null;
   const canPush = !blocker && hud === "idle" && !scanning;
 
   // ── push ────────────────────────────────────────────────────────────────────
@@ -167,7 +174,7 @@ export function AppShell() {
         message: cleanCommitMessage(message),
         subfolder: folderCheck.value,
         zip,
-        files: plan.files,
+        files: selectedFiles,
         signal: ctl.signal,
         onProgress,
         onLog: (line) => setLog((l) => [...l.slice(-20), line]),
@@ -184,6 +191,7 @@ export function AppShell() {
       }
     } catch (e) {
       if (raf) cancelAnimationFrame(raf);
+      setProgress(latest); // show the step where it really stopped, not a stale frame
       if (isAbort(e) || (e instanceof DOMException && e.name === "AbortError")) {
         setHud("idle");
         toast.warn("Push cancelled", "Nothing was changed on GitHub.");
@@ -261,39 +269,34 @@ export function AppShell() {
             </div>
           </Card>
 
-          <Card title="Archive" hint="Unzipped on this device. Files are read a few at a time while uploading.">
+          <Card title="Archive" hint="Unzipped on this device. Nothing is uploaded until you push.">
             <Dropzone file={file} busy={scanning} disabled={hud === "running"} onFile={handleFile} onReject={(m) => toast.error("Not a ZIP file", m)} />
+          </Card>
 
-            {plan && !scanning && (
-              <div className="mt-4 space-y-3">
-                <p className="text-sm text-stone-200">
-                  <span className="font-semibold text-stone-100">{plan.files.length}</span> {plan.files.length === 1 ? "file" : "files"} ready
-                  {plan.skipped.length > 0 && <span className="text-stone-500"> · {plan.skipped.length} filtered</span>}
-                </p>
-
-                {skippedCounts.length > 0 && (
-                  <p className="text-xs leading-relaxed text-stone-500">
-                    Filtered out: {skippedCounts.map(([r, n]) => `${n} ${SKIP_LABEL[r]}`).join(", ")}
-                  </p>
-                )}
-
+          {plan && !scanning && plan.files.length > 0 && (
+            <Card title="Files to upload" hint="Tap to unselect anything you don’t want in this commit. Folders select everything inside.">
+              <div className="space-y-4">
                 <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-stone-300">
                   <input type="checkbox" checked={stripRoot} onChange={(e) => toggleStrip(e.target.checked)} className="h-5 w-5 shrink-0 accent-[#dc2626]" />
                   <span>Remove the top-level folder{plan.strippedRoot ? <span className="text-stone-500"> (“{plan.strippedRoot}/”)</span> : null}</span>
                 </label>
 
-                {plan.files.length > 0 && (
-                  <details className="rounded-xl border border-white/10 bg-black/30">
-                    <summary className="flex min-h-11 cursor-pointer items-center px-3 text-xs text-stone-400">Preview files</summary>
-                    <ul className="max-h-56 space-y-1 overflow-y-auto border-t border-white/10 px-3 py-2 text-xs text-stone-400">
-                      {plan.files.slice(0, 80).map((f) => <li key={f.zipName} className="truncate">{f.path}</li>)}
-                      {plan.files.length > 80 && <li className="text-stone-600">+ {plan.files.length - 80} more</li>}
-                    </ul>
-                  </details>
+                <FileSelector
+                  key={`${file?.name}:${file?.size}:${plan.strippedRoot ?? ""}`}
+                  files={plan.files}
+                  excluded={excluded}
+                  onChange={setExcluded}
+                  subfolder={folderCheck.ok ? folderCheck.value : ""}
+                />
+
+                {skippedCounts.length > 0 && (
+                  <p className="border-t border-white/10 pt-3 text-xs leading-relaxed text-stone-500">
+                    Skipped automatically ({plan.skipped.length}): {skippedCounts.map(([r, n]) => `${n} ${SKIP_LABEL[r]}`).join(", ")}
+                  </p>
                 )}
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
         </main>
       )}
 
@@ -302,7 +305,7 @@ export function AppShell() {
           <div className="mx-auto max-w-xl">
             {blocker && <p className="mb-2 text-center text-xs text-stone-500">{blocker}</p>}
             <Button className="w-full" disabled={!canPush} onClick={startPush}>
-              {plan && !blocker ? `Push ${plan.files.length} ${plan.files.length === 1 ? "file" : "files"} to ${branch}` : "Push to GitHub"}
+              {plan && !blocker ? `Push ${selectedFiles.length} ${selectedFiles.length === 1 ? "file" : "files"} to ${branch}` : "Push to GitHub"}
             </Button>
           </div>
         </div>
