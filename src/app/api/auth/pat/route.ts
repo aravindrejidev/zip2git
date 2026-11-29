@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { assertSameOrigin, json } from "@/lib/server/guard";
+import { assertSameOrigin, configProblem, json } from "@/lib/server/guard";
 import { fetchGithubUser } from "@/lib/server/github";
 import { attachSession } from "@/lib/server/session";
 
@@ -11,6 +11,9 @@ const TOKEN_RE = /^[A-Za-z0-9_]{20,255}$/;
 export async function POST(req: NextRequest) {
   const blocked = assertSameOrigin(req);
   if (blocked) return blocked;
+
+  const problem = configProblem();
+  if (problem) return json({ error: "misconfigured", message: problem }, 500);
 
   let token = "";
   try {

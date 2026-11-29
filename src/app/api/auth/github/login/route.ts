@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { randomToken, seal, sha256Base64Url } from "@/lib/server/crypto";
-import { appUrl, oauthConfigured } from "@/lib/server/guard";
+import { appUrl, configProblem, oauthConfigured } from "@/lib/server/guard";
 import { OAUTH_COOKIE, cookieBase } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  if (!oauthConfigured()) {
-    return NextResponse.redirect(`${appUrl()}/?auth_error=oauth_disabled`);
+  if (configProblem() || !oauthConfigured()) {
+    // relative Location: works even when APP_URL itself is the thing that is missing
+    return new NextResponse(null, { status: 302, headers: { Location: "/?auth_error=oauth_disabled" } });
   }
 
   const state = randomToken(24);

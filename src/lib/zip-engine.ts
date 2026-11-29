@@ -62,6 +62,7 @@ export function planZip(zip: JSZip, { stripRoot }: { stripRoot: boolean }): ZipP
 
 /** Executable bits and symlinks survive the trip (same behaviour as the original Zip2Git). */
 function modeOf(perm: number | string | null | undefined): FileMode {
+  // JSZip types this as number | string | null (a string is an octal literal such as "755").
   const n = typeof perm === "string" ? parseInt(perm, 8) : perm;
   if (typeof n !== "number" || Number.isNaN(n)) return "100644";
   if ((n & 0o170000) === 0o120000) return "120000";

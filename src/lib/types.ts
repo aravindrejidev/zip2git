@@ -7,6 +7,8 @@ export interface SessionInfo {
   avatarUrl: string | null;
   method: AuthMethod | null;
   oauthEnabled: boolean;
+  /** Set when the server is missing required environment variables. */
+  configProblem?: string | null;
 }
 
 export interface RepoLite {

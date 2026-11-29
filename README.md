@@ -20,6 +20,10 @@ npm run dev                     # http://localhost:3000
 
 Without them the app runs in token-only mode and the OAuth button is disabled.
 
+### Troubleshooting
+
+- **"Server setup incomplete" banner / sign-in fails:** `SESSION_SECRET` is missing or shorter than 32 characters (`APP_URL` is also needed for GitHub login). Environment variables only apply to **new** deployments, so redeploy after adding them.
+
 ### Deploy (Vercel)
 
 Set `APP_URL` (your production URL), `SESSION_SECRET`, and the optional OAuth variables. Update the OAuth App's callback URL to match.

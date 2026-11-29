@@ -36,5 +36,16 @@ export function appUrl(): string {
   return u.replace(/\/+$/, "");
 }
 
+/**
+ * Human-readable reason the server cannot sign anyone in, or null when it is set up correctly.
+ * Only SESSION_SECRET is required for token (PAT) sign-in; APP_URL is additionally needed for GitHub login.
+ */
+export function configProblem(): string | null {
+  const secret = process.env.SESSION_SECRET;
+  return !secret || secret.length < 32
+    ? "Server setup incomplete: set SESSION_SECRET (32+ random characters) in your hosting environment variables, then redeploy."
+    : null;
+}
+
 export const oauthConfigured = () =>
-  !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET;
+  !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET && !!process.env.APP_URL && !configProblem();

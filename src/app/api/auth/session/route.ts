@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { assertSameOrigin, json, oauthConfigured } from "@/lib/server/guard";
+import { assertSameOrigin, configProblem, json, oauthConfigured } from "@/lib/server/guard";
 import { detachSession, readSession } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
@@ -7,13 +7,15 @@ export const dynamic = "force-dynamic";
 /** Who am I? Never returns the token. */
 export async function GET() {
   const s = await readSession();
+  const problem = configProblem();
   return json({
+    configProblem: problem,
     authenticated: !!s,
     login: s?.login ?? null,
     avatarUrl: s?.avatarUrl ?? null,
     method: s?.method ?? null,
     expiresAt: s?.exp ?? null,
-    oauthEnabled: oauthConfigured(),
+    oauthEnabled: oauthConfigured() && !problem,
   });
 }
 

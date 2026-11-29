@@ -34,12 +34,17 @@ export function useSession() {
         headers: { "Content-Type": "application/json", "X-Requested-With": "z2g" },
         body: JSON.stringify({ token }),
       });
-      const data = (await res.json()) as { message?: string };
-      if (!res.ok) return data.message ?? "Could not sign in with that token.";
+      // Read as text first: a crashed server function returns HTML/empty, which must not look like "offline".
+      const text = await res.text();
+      let data: { message?: string } = {};
+      try { data = JSON.parse(text) as { message?: string }; } catch { /* not JSON */ }
+      if (!res.ok) {
+        return data.message ?? `The server failed (HTTP ${res.status}). If you just deployed, check that the SESSION_SECRET environment variable is set.`;
+      }
       await refresh();
       return null;
     } catch {
-      return "Network error. Check your connection and try again.";
+      return "Could not reach the server. Check your connection and try again.";
     }
   }, [refresh]);
 

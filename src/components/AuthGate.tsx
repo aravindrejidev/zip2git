@@ -12,12 +12,13 @@ interface Props {
   /** false on first run (cannot be skipped), true when switching from settings */
   dismissible: boolean;
   oauthEnabled: boolean;
+  configProblem?: string | null;
   currentMethod: AuthMethod | null;
   onToken: (token: string) => Promise<string | null>;
   onClose: () => void;
 }
 
-export function AuthGate({ open, dismissible, oauthEnabled, currentMethod, onToken, onClose }: Props) {
+export function AuthGate({ open, dismissible, oauthEnabled, configProblem, currentMethod, onToken, onClose }: Props) {
   const [step, setStep] = useState<"choose" | "pat">("choose");
   const [token, setToken] = useState("");
   const [show, setShow] = useState(false);
@@ -53,6 +54,9 @@ export function AuthGate({ open, dismissible, oauthEnabled, currentMethod, onTok
     <Sheet open={open} onClose={onClose} dismissible={dismissible} title="Connect GitHub">
       {step === "choose" ? (
         <div className="space-y-3">
+          {configProblem && (
+            <p role="alert" className="rounded-xl border border-crimson/50 bg-crimson/10 p-3 text-xs leading-relaxed text-red-300">{configProblem}</p>
+          )}
           <div className="pb-2">
             <h2 className="text-lg font-semibold text-stone-100">{dismissible ? "Switch sign-in method" : "Connect GitHub"}</h2>
             <p className="mt-1.5 text-sm leading-relaxed text-stone-400">Pick how Zip2Git should reach your repositories. You can change this any time from settings.</p>
@@ -131,6 +135,8 @@ export function AuthGate({ open, dismissible, oauthEnabled, currentMethod, onTok
             </div>
             {error && <p id="z2g-token-err" role="alert" className="mt-1.5 text-xs text-red-400">{error}</p>}
           </div>
+
+          {configProblem && <p role="alert" className="rounded-xl border border-crimson/50 bg-crimson/10 p-3 text-xs leading-relaxed text-red-300">{configProblem}</p>}
 
           <p className="rounded-xl border border-white/10 bg-black/40 p-3 text-xs leading-relaxed text-stone-500">
             The token is checked with GitHub, then sealed into an encrypted, httpOnly cookie. It is never written to browser storage and page scripts cannot read it.

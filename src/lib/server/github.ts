@@ -16,8 +16,8 @@ export async function fetchGithubUser(token: string): Promise<GhUser | null> {
       "X-GitHub-Api-Version": "2022-11-28",
     },
     cache: "no-store",
-  });
-  if (!res.ok) return null;
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
   const u = (await res.json()) as GhUser;
   return typeof u.login === "string" ? u : null;
 }

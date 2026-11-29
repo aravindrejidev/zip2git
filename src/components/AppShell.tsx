@@ -230,6 +230,7 @@ export function AppShell() {
         open={!authed || switching}
         dismissible={authed}
         oauthEnabled={session.oauthEnabled}
+        configProblem={session.configProblem}
         currentMethod={session.method}
         onToken={loginWithToken}
         onClose={() => setSwitching(false)}
